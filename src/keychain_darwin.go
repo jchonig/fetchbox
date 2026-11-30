@@ -44,10 +44,24 @@ func getSecret(envKey, service, account string) (string, error) {
 		return "", fmt.Errorf("no secret provided for %s/%s", service, account)
 	}
 
-	if out, err := exec.Command("security", "add-generic-password",
-		"-U", "-a", account, "-s", service, "-w", val).CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: could not store in Keychain: %v (%s)\n", err, bytes.TrimSpace(out))
+	if err := storeSecret(service, account, val); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: %v\n", err)
 	}
 
 	return val, nil
+}
+
+// storeSecret adds or replaces a secret in the macOS Keychain.
+func storeSecret(service, account, val string) error {
+	if out, err := exec.Command("security", "add-generic-password",
+		"-U", "-a", account, "-s", service, "-w", val).CombinedOutput(); err != nil {
+		return fmt.Errorf("could not store in Keychain: %v (%s)", err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+// openURL opens u in the default browser; failures are ignored because the
+// URL is also printed.
+func openURL(u string) {
+	_ = exec.Command("open", u).Start()
 }

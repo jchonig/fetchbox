@@ -2,7 +2,9 @@
 
 FetchBox is a Go daemon that polls IMAP mailboxes — including Gmail via
 IMAP with OAuth2 — extracts attachments, and saves them to a WebDAV
-server (e.g. Nextcloud).
+server (e.g. Nextcloud). It can also sweep Google Drive folders: each
+file is moved to WebDAV and the Drive original is trashed once the
+upload is verified.
 
 Two deployment modes:
 
@@ -104,6 +106,8 @@ When running in Docker, mount your local `config/` directory as
 `/config:ro`; the container reads `/config/fetchbox.yml`.
 
 ```yaml
+interval: 5m           # Drive polling interval in daemon mode
+
 storage:
   nextcloud:           # arbitrary name, referenced by folders
     type: webdav
@@ -141,7 +145,25 @@ mailboxes:
       - name: INBOX
         storage: nextcloud
         path: /gmail/
+
+drives:
+  - name: GDrive
+    username: you@gmail.com   # same account as the Gmail mailbox
+    oauth2:                   # same client and token as the Gmail mailbox
+      client_id: your-client-id.apps.googleusercontent.com
+      client_secret_env: GMAIL_CLIENT_SECRET
+      refresh_token_env: GMAIL_REFRESH_TOKEN
+    folders:
+      - id: 1AbCdEfGhIjKlMnOpQrStUvWxYz   # Drive folder ID
+        name: Scans                       # optional, for logs
+        storage: nextcloud
+        path: /drive/scans/
 ```
+
+### Top-level fields
+
+- `interval`: how often each Drive folder is swept in daemon mode
+  (Go duration, default `5m`). IMAP folders use IDLE and ignore it.
 
 ### Mailbox fields
 
@@ -170,6 +192,22 @@ mailboxes:
 - `refresh_token_env`: env var with the offline refresh token. On macOS,
   falls back to Keychain.
 
+### Drive fields
+
+- `name`: display name used in logs.
+- `username`: the Google account. It keys the OAuth2 secrets in the
+  Keychain, so a drive and a Gmail mailbox with the same `username` share
+  one client secret and refresh token.
+- `oauth2`: same fields as for Gmail (above). The refresh token must
+  include the Drive scope; see [Google OAuth2 setup](#google-oauth2-setup).
+- `folders`: list of Drive folders to sweep:
+  - `id`: the folder ID — the last part of the folder's URL
+    (`https://drive.google.com/drive/folders/<id>`), or from
+    `fetchbox --list-folders`.
+  - `name`: optional label for logs.
+  - `storage`: name of a storage entry.
+  - `path`: path within the storage base URL where files are placed.
+
 ### Storage fields
 
 - `type`: `webdav` (the only type currently supported).
@@ -191,6 +229,40 @@ mailboxes:
   mailbox, otherwise expunge only removes the label.
 
 ---
+
+## Google OAuth2 setup
+
+Gmail and Drive use one OAuth client and one refresh token per Google
+account, granted both the `https://mail.google.com/` and
+`https://www.googleapis.com/auth/drive` scopes. The full `drive` scope is
+needed because fetchbox trashes files it didn't create.
+
+In the [Google Cloud console](https://console.cloud.google.com/), for
+the project that owns the OAuth client:
+
+1. Enable the **Gmail API** and the **Google Drive API**.
+2. On the OAuth consent screen, add both scopes above.
+3. Use an OAuth client of type **Desktop app**; `--authorize` uses a
+   loopback (`http://127.0.0.1:<port>/`) redirect.
+4. Publish the app (it can stay unverified for personal use). While the
+   app is in *Testing*, Google expires refresh tokens after 7 days.
+
+Then mint the token:
+
+```sh
+fetchbox --authorize
+```
+
+For each OAuth2 account in the config, this prints a consent URL (and
+opens it on macOS). After you approve, the browser is redirected to a
+local listener and fetchbox stores the refresh token in the Keychain
+(macOS) or prints it as `GMAIL_REFRESH_TOKEN=...` for your `.env`
+(Linux/Docker). If the browser can't reach the listener — for example
+when fetchbox runs in a container — copy the URL of the failed redirect
+page from the address bar and paste it into the terminal.
+
+A token minted before Drive support only has the Gmail scope; run
+`--authorize` again to replace it.
 
 ## Secrets
 
@@ -228,7 +300,10 @@ GMAIL_REFRESH_TOKEN=
 fetchbox [flags]
   --config path        path to config file (default ~/.config/fetchbox.yml)
   --daemon             run continuously, processing new mail via IMAP IDLE
-  --list-folders       list available IMAP folders for each mailbox and exit
+  --authorize          run the Google OAuth2 consent flow and store/print
+                       the refresh token (see Google OAuth2 setup)
+  --list-folders       list IMAP folders for each mailbox and top-level
+                       folders (ID and name) for each drive, then exit
   --version            print version and exit
   -v                   verbose logging (connect/login/folder messages)
   -d                   debug logging (includes IMAP protocol trace)
@@ -266,6 +341,29 @@ One goroutine per folder runs a persistent IMAP connection:
 
 Messages with no attachments are marked seen immediately so they are
 not re-examined.
+
+### Google Drive folders
+
+Drive folders are swept once in single-run mode and every `interval` in
+daemon mode. For each configured folder:
+
+1. List the folder and, recursively, its subfolders. All files go into
+   the one storage `path`; the subfolder structure is not kept.
+2. Skip Google-native files (Docs, Sheets, Slides, Forms, shortcuts),
+   which have no file content, and files you don't have permission to
+   trash (e.g. shared with you by others). Both are logged and left in
+   Drive.
+3. Download the file and check it against Drive's MD5 checksum.
+4. Pick the destination name. If `name.ext` is taken, use
+   `name (1).ext`, `name (2).ext`, … If one of those already holds
+   identical content (same size and MD5) — e.g. a previous upload whose
+   trash step failed — reuse it instead of uploading again.
+5. Upload with HTTP PUT, then confirm with PROPFIND that the stored size
+   matches.
+6. Move the Drive file to the Drive trash (recoverable for 30 days).
+
+Any failure leaves the Drive file in place for the next pass. With `-n`,
+fetchbox only logs what it would move.
 
 ---
 

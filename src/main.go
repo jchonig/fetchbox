@@ -8,6 +8,7 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+	"time"
 )
 
 var version = "dev"
@@ -32,7 +33,8 @@ func (l *logger) debugf(format string, args ...any) {
 func main() {
 	var (
 		daemon       = flag.Bool("daemon", false, "run continuously, processing new mail via IMAP IDLE")
-		listFoldersF = flag.Bool("list-folders", false, "list IMAP folders and exit")
+		listFoldersF = flag.Bool("list-folders", false, "list IMAP folders and top-level Drive folders, then exit")
+		authorizeF   = flag.Bool("authorize", false, "run the Google OAuth consent flow (Gmail + Drive) and store the refresh token")
 		versionF     = flag.Bool("version", false, "print version and exit")
 		verbose      = flag.Bool("v", false, "verbose logging")
 		debug        = flag.Bool("d", false, "debug logging")
@@ -52,6 +54,14 @@ func main() {
 		os.Exit(1)
 	}
 
+	if *authorizeF {
+		if err := authorize(cfg); err != nil {
+			fmt.Fprintf(os.Stderr, "fetchbox: authorize: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	if *listFoldersF {
 		for _, mb := range cfg.Mailboxes {
 			fmt.Printf("=== %s ===\n", mb.Name)
@@ -59,7 +69,19 @@ func main() {
 				log.Printf("list folders %s: %v", mb.Name, err)
 			}
 		}
+		for _, d := range cfg.Drives {
+			fmt.Printf("=== %s (Drive) ===\n", d.Name)
+			if err := listDriveFolders(d); err != nil {
+				log.Printf("list drive folders %s: %v", d.Name, err)
+			}
+		}
 		return
+	}
+
+	interval, err := time.ParseDuration(cfg.Interval)
+	if err != nil || interval <= 0 {
+		fmt.Fprintf(os.Stderr, "fetchbox: bad interval %q\n", cfg.Interval)
+		os.Exit(1)
 	}
 
 	p := &processor{
@@ -90,6 +112,15 @@ func main() {
 				defer wg.Done()
 				p.watchFolder(mb, f, stop)
 			}(mb, folder)
+		}
+	}
+	for _, d := range cfg.Drives {
+		for _, folder := range d.Folders {
+			wg.Add(1)
+			go func(d Drive, f DriveFolder) {
+				defer wg.Done()
+				p.watchDriveFolder(d, f, interval, stop)
+			}(d, folder)
 		}
 	}
 	wg.Wait()

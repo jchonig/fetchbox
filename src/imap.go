@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -13,8 +12,6 @@ import (
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/emersion/go-sasl"
-	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 )
 
 // maxIdleDuration is the longest we stay in IDLE before forcing a catch-up
@@ -92,32 +89,6 @@ func imapAuth(c *imapclient.Client, mb Mailbox) error {
 		return fmt.Errorf("get password: %w", err)
 	}
 	return c.Login(mb.Username, pw).Wait()
-}
-
-func gmailAccessToken(cfg *OAuth2Config, username string) (string, error) {
-	clientSecret, err := getSecret(cfg.ClientSecretEnv, "fetchbox:oauth2:secret", username)
-	if err != nil {
-		return "", fmt.Errorf("client secret: %w", err)
-	}
-	refreshToken, err := getSecret(cfg.RefreshTokenEnv, "fetchbox:oauth2:token", username)
-	if err != nil {
-		return "", fmt.Errorf("refresh token: %w", err)
-	}
-
-	oauthCfg := &oauth2.Config{
-		ClientID:     cfg.ClientID,
-		ClientSecret: clientSecret,
-		Endpoint:     google.Endpoint,
-		Scopes:       []string{"https://mail.google.com/"},
-	}
-	ts := oauthCfg.TokenSource(context.Background(), &oauth2.Token{
-		RefreshToken: refreshToken,
-	})
-	t, err := ts.Token()
-	if err != nil {
-		return "", err
-	}
-	return t.AccessToken, nil
 }
 
 func (ic *imapClient) Fetch(folder string, unseenOnly bool) ([]RawMessage, error) {

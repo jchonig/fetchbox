@@ -58,7 +58,77 @@ func (p *processor) run() {
 			}
 		}(mb)
 	}
+	for _, d := range p.cfg.Drives {
+		wg.Add(1)
+		go func(d Drive) {
+			defer wg.Done()
+			if err := p.processDrive(d); err != nil {
+				log.Printf("drive %s: %v", d.Name, err)
+			}
+		}(d)
+	}
 	wg.Wait()
+}
+
+// driveStore returns the FileStore for a Drive folder's destination.
+func (p *processor) driveStore(f DriveFolder) (FileStore, error) {
+	stor, ok := p.cfg.Storage[f.Storage]
+	if !ok {
+		return nil, fmt.Errorf("unknown storage %q", f.Storage)
+	}
+	return newWebDAVStore(stor, f.Path)
+}
+
+func (p *processor) processDrive(d Drive) error {
+	client, err := newDriveClient(d)
+	if err != nil {
+		return err
+	}
+	for _, f := range d.Folders {
+		store, err := p.driveStore(f)
+		if err != nil {
+			log.Printf("[%s/%s] storage error: %v", d.Name, f.label(), err)
+			continue
+		}
+		if err := processDriveFolder(client, store, f.ID, d.Name+"/"+f.label(), p.noop, p.logger); err != nil {
+			log.Printf("[%s/%s] %v", d.Name, f.label(), err)
+		}
+	}
+	return nil
+}
+
+// watchDriveFolder sweeps a Drive folder every interval until stop is
+// closed. Drive has no push equivalent of IMAP IDLE that works without a
+// public webhook, so it polls.
+func (p *processor) watchDriveFolder(d Drive, f DriveFolder, interval time.Duration, stop <-chan struct{}) {
+	label := d.Name + "/" + f.label()
+	store, err := p.driveStore(f)
+	if err != nil {
+		log.Printf("[%s] storage error: %v", label, err)
+		return
+	}
+	client, err := newDriveClient(d)
+	if err != nil {
+		log.Printf("[%s] %v", label, err)
+		return
+	}
+	log.Printf("[%s] polling every %v", label, interval)
+
+	hadErr := false
+	for {
+		if err := processDriveFolder(client, store, f.ID, label, p.noop, p.logger); err != nil {
+			log.Printf("[%s] process: %v", label, err)
+			hadErr = true
+		} else if hadErr {
+			log.Printf("[%s] process: recovered", label)
+			hadErr = false
+		}
+		select {
+		case <-time.After(interval):
+		case <-stop:
+			return
+		}
+	}
 }
 
 func (p *processor) processMailbox(mb Mailbox) error {
