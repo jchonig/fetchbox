@@ -32,3 +32,16 @@ mailboxes:
       - name: INBOX
         storage: nextcloud
         path: /gmail/
+
+drives:
+  - name: GDrive
+    username: you@gmail.com
+    oauth2:
+      client_id: your-client-id.apps.googleusercontent.com
+      client_secret_env: GMAIL_CLIENT_SECRET
+      refresh_token_env: GMAIL_REFRESH_TOKEN
+    folders:
+      - id: your-drive-folder-id
+        name: Scans
+        storage: nextcloud
+        path: /drive/

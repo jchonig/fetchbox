@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 )
@@ -17,3 +18,12 @@ func getSecret(envKey, service, account string) (string, error) {
 	}
 	return "", fmt.Errorf("secret %s/%s not found: set env var %q", service, account, envKey)
 }
+
+// storeSecret is unsupported without a Keychain; callers print the secret
+// for the user to put in the environment instead.
+func storeSecret(service, account, val string) error {
+	return errors.New("no Keychain on this platform")
+}
+
+// openURL is a no-op: the URL is printed for the user to open.
+func openURL(string) {}

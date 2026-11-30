@@ -67,6 +67,58 @@ mailboxes:
 	}
 }
 
+func TestLoadConfigDrives(t *testing.T) {
+	yaml := `
+storage:
+  nextcloud:
+    type: webdav
+    url: webdavs://davuser@dav.example.com/webdav/
+drives:
+  - name: GDrive
+    username: me@gmail.com
+    oauth2:
+      client_id: cid
+      client_secret_env: GMAIL_CLIENT_SECRET
+      refresh_token_env: GMAIL_REFRESH_TOKEN
+    folders:
+      - id: 1AbC
+        name: Scans
+        storage: nextcloud
+        path: /drive/scans/
+      - id: 2DeF
+        storage: nextcloud
+        path: /drive/
+`
+	f, err := os.CreateTemp("", "fetchbox-*.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(f.Name())
+	f.WriteString(yaml)
+	f.Close()
+
+	cfg, err := loadConfig(f.Name())
+	if err != nil {
+		t.Fatalf("loadConfig: %v", err)
+	}
+	if len(cfg.Drives) != 1 {
+		t.Fatalf("drives: got %d, want 1", len(cfg.Drives))
+	}
+	d := cfg.Drives[0]
+	if d.Username != "me@gmail.com" || d.OAuth2 == nil || d.OAuth2.ClientID != "cid" {
+		t.Errorf("drive = %+v", d)
+	}
+	if len(d.Folders) != 2 {
+		t.Fatalf("folders: got %d, want 2", len(d.Folders))
+	}
+	if f := d.Folders[0]; f.ID != "1AbC" || f.label() != "Scans" || f.Storage != "nextcloud" || f.Path != "/drive/scans/" {
+		t.Errorf("folder 0 = %+v", f)
+	}
+	if got := d.Folders[1].label(); got != "2DeF" {
+		t.Errorf("folder 1 label = %q, want ID", got)
+	}
+}
+
 func TestLoadConfigDefaults(t *testing.T) {
 	f, err := os.CreateTemp("", "fetchbox-*.yml")
 	if err != nil {

@@ -12,6 +12,7 @@ type Config struct {
 	Interval  string              `yaml:"interval"`
 	Storage   map[string]*Storage `yaml:"storage"`
 	Mailboxes []Mailbox           `yaml:"mailboxes"`
+	Drives    []Drive             `yaml:"drives"`
 }
 
 // Storage describes a named upload destination.
@@ -47,6 +48,34 @@ type OAuth2Config struct {
 	ClientID        string `yaml:"client_id"`
 	ClientSecretEnv string `yaml:"client_secret_env"`
 	RefreshTokenEnv string `yaml:"refresh_token_env"`
+}
+
+// Drive is a Google Drive account whose folders are swept into storage.
+// Username is the Google account; it keys the oauth2 secrets in the
+// Keychain, so a Drive and a Gmail mailbox with the same username share
+// one refresh token.
+type Drive struct {
+	Name     string        `yaml:"name"`
+	Username string        `yaml:"username"`
+	OAuth2   *OAuth2Config `yaml:"oauth2"`
+	Folders  []DriveFolder `yaml:"folders"`
+}
+
+// DriveFolder is a Drive folder (and its subfolders) whose files are moved
+// to Path in Storage and then trashed.
+type DriveFolder struct {
+	ID      string `yaml:"id"`      // Drive folder ID
+	Name    string `yaml:"name"`    // optional, for logs
+	Storage string `yaml:"storage"` // key into Config.Storage
+	Path    string `yaml:"path"`
+}
+
+// label returns the folder's display name for logs.
+func (f DriveFolder) label() string {
+	if f.Name != "" {
+		return f.Name
+	}
+	return f.ID
 }
 
 type Folder struct {
