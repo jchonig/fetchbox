@@ -5,7 +5,7 @@ RUN go mod download
 COPY src/ .
 RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o fetchbox .
 
-FROM ghcr.io/linuxserver/baseimage-alpine:3.21
+FROM ghcr.io/linuxserver/baseimage-alpine:3.21@sha256:9a6c7c48a3cc4b94dded2d5db15f7e080330d56e6282a5c56e77c53774823818
 COPY --from=builder /app/fetchbox /usr/local/bin/fetchbox
 COPY root/ /
 VOLUME ["/config"]
