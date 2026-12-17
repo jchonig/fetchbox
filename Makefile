@@ -1,7 +1,7 @@
 IMAGE        ?= ghcr.io/jchonig/docker-fetchbox
 TAG          ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-GOIMAGE      := golang:1.26-alpine
-GOIMAGE_TEST := golang:1.26
+GOIMAGE      := golang:1.27-alpine
+GOIMAGE_TEST := golang:1.27
 SRCDIR       := $(CURDIR)/src
 
 DISTDIR      := $(CURDIR)/dist
